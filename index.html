@@ -17,6 +17,10 @@
     <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
     <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 
+    <!-- Leaflet.js (Zero-WebGL Raster Fallback for Mobile Browsers) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
     <!-- Font Awesome Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
 
@@ -64,6 +68,30 @@
         #google-map {
             display: none;
             z-index: 2;
+        }
+
+        /* Leaflet Dark Glass Popup Overrides */
+        .leaflet-popup-content-wrapper {
+            background: rgba(15, 23, 42, 0.94) !important;
+            backdrop-filter: blur(12px);
+            color: #f8fafc !important;
+            border: 1px solid rgba(34, 211, 238, 0.35) !important;
+            border-radius: 14px !important;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65) !important;
+            font-family: 'Inter', sans-serif !important;
+        }
+        .leaflet-popup-tip {
+            background: rgba(15, 23, 42, 0.94) !important;
+        }
+        .leaflet-popup-close-button {
+            color: #94a3b8 !important;
+        }
+        .leaflet-control-attribution {
+            display: none !important;
+        }
+        .leaflet-container {
+            background: #0b1120 !important;
+            font-family: 'Inter', sans-serif !important;
         }
 
         /* Glassmorphic panels */
@@ -570,10 +598,18 @@
             };
 
             // Application State
-            let currentEngine = 'maplibre'; // 'maplibre' | 'google'
+            let currentEngine = 'maplibre'; // 'maplibre' | 'leaflet' | 'google'
             let currentTheme = 'bright';
             let is3D = true;
             let map = null;
+            let leafletMap = null;
+            let leafletBaseLayer = null;
+            let leafletRouteLayer = null;
+            let leafletOriginMarker = null;
+            let leafletDestMarker = null;
+            let leafletUserMarker = null;
+            let leafletPoiGroups = { hospitals: null, shops: null, residential: null, parks: null };
+
             let googleMap = null;
             let googleDirectionsService = null;
             let googleDirectionsRenderer = null;
@@ -618,9 +654,35 @@
             }
 
             // ---------------------------------------------------------
-            // C. INITIALIZE MAPLIBRE GL JS (3D WEBGL DEFAULT)
+            // C. WEBGL CHECK + MAPLIBRE 3D + LEAFLET 2D FALLBACK
             // ---------------------------------------------------------
-            function initMapLibre() {
+            function isWebGLSupported() {
+                try {
+                    const canvas = document.createElement('canvas');
+                    const opts = { failIfMajorPerformanceCaveat: false, antialias: false };
+                    const gl = canvas.getContext('webgl2', opts) ||
+                               canvas.getContext('webgl', opts) ||
+                               canvas.getContext('experimental-webgl', opts);
+                    return !!(gl && typeof gl.getParameter === 'function');
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            const LEAFLET_TILES = {
+                bright: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+                dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+                satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+            };
+
+            function initMapEngine() {
+                addLandmarkMarkers();
+
+                if (!isWebGLSupported()) {
+                    initLeafletFallback('2D Mode active (WebGL unavailable)');
+                    return;
+                }
+
                 try {
                     map = new maplibregl.Map({
                         container: 'map',
@@ -629,14 +691,22 @@
                         zoom: DEFAULT_ZOOM,
                         pitch: DEFAULT_PITCH,
                         bearing: DEFAULT_BEARING,
-                        antialias: true
+                        antialias: true,
+                        failIfMajorPerformanceCaveat: false
                     });
 
                     map.on('load', () => {
                         add3DBuildingsLayer();
                         ensureRouteSourceAndLayer();
-                        addLandmarkMarkers();
                         showToast('Chandigarh 3D Map ready! Zero API key needed.', 'success');
+                    });
+
+                    // Handle WebGL context errors gracefully by falling back to Leaflet
+                    map.on('error', (e) => {
+                        const msg = (e && e.error && e.error.message) ? e.error.message.toLowerCase() : '';
+                        if (msg.includes('webgl') || msg.includes('context')) {
+                            fallbackToLeafletFromError();
+                        }
                     });
 
                     // Handle clicking on map to pick Origin/Destination
@@ -644,11 +714,67 @@
                         if (!pickMode) return;
                         const coords = [e.lngLat.lng, e.lngLat.lat];
                         const label = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
-                        if (pickMode === 'from') {
-                            setOrigin(coords, label);
-                        } else {
-                            setDestination(coords, label);
-                        }
+                        if (pickMode === 'from') setOrigin(coords, label);
+                        else setDestination(coords, label);
+                        pickMode = null;
+                        document.getElementById('pick-mode-hint').classList.add('hidden');
+                        if (originCoord && destCoord) calculateRoute();
+                    });
+
+                } catch (err) {
+                    console.warn('MapLibre unavailable, switching to Leaflet 2D:', err);
+                    initLeafletFallback('2D Mode active (WebGL unavailable)');
+                }
+            }
+
+            function fallbackToLeafletFromError() {
+                if (currentEngine === 'leaflet') return;
+                try { if (map) map.remove(); } catch (e) {}
+                map = null;
+                initLeafletFallback('2D Mode active (WebGL unavailable)');
+            }
+
+            function initLeafletFallback(toastMsg) {
+                currentEngine = 'leaflet';
+                is3D = false;
+
+                // Ensure clean container
+                const mapEl = document.getElementById('map');
+                mapEl.innerHTML = '';
+
+                leafletMap = L.map('map', {
+                    center: [CHANDIGARH_CENTER[1], CHANDIGARH_CENTER[0]],
+                    zoom: 13,
+                    zoomControl: false,
+                    attributionControl: false
+                });
+
+                leafletBaseLayer = L.tileLayer(LEAFLET_TILES[currentTheme], {
+                    maxZoom: 19,
+                    subdomains: currentTheme === 'satellite' ? '' : 'abcd'
+                }).addTo(leafletMap);
+
+                // Init layer groups for OSM POIs
+                Object.keys(leafletPoiGroups).forEach(k => {
+                    leafletPoiGroups[k] = L.layerGroup().addTo(leafletMap);
+                });
+
+                leafletMap.on('click', (e) => {
+                    if (!pickMode) return;
+                    const coords = [e.latlng.lng, e.latlng.lat];
+                    const label = `${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`;
+                    if (pickMode === 'from') setOrigin(coords, label);
+                    else setDestination(coords, label);
+                    pickMode = null;
+                    document.getElementById('pick-mode-hint').classList.add('hidden');
+                    if (originCoord && destCoord) calculateRoute();
+                });
+
+                // Update UI badge & 3D button state
+                document.getElementById('toggle-3d-btn').textContent = '2D';
+                document.getElementById('engine-badge').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span> Fast 2D Mode (Mobile)`;
+                if (toastMsg) showToast(toastMsg, 'info');
+            }
                         pickMode = null;
                         document.getElementById('pick-mode-hint').classList.add('hidden');
                         if (originCoord && destCoord) calculateRoute();
@@ -779,6 +905,8 @@
                 if (currentEngine === 'google' && googleMap) {
                     googleMap.panTo({ lat: coords[1], lng: coords[0] });
                     googleMap.setZoom(16);
+                } else if (currentEngine === 'leaflet' && leafletMap) {
+                    leafletMap.flyTo([coords[1], coords[0]], 16, { duration: 1.0 });
                 } else if (map) {
                     map.flyTo({
                         center: coords,
@@ -823,10 +951,17 @@
             };
 
             async function loadOSMLayer(layerKey, forceRefresh = false) {
-                if (!map) return;
-                const bounds = map.getBounds();
-                // Overpass bbox format: south,west,north,east
-                const bbox = `${bounds.getSouth().toFixed(4)},${bounds.getWest().toFixed(4)},${bounds.getNorth().toFixed(4)},${bounds.getEast().toFixed(4)}`;
+                if (currentEngine === 'maplibre' && !map) return;
+                if (currentEngine === 'leaflet' && !leafletMap) return;
+
+                let bbox = '';
+                if (currentEngine === 'leaflet' && leafletMap) {
+                    const b = leafletMap.getBounds();
+                    bbox = `${b.getSouth().toFixed(4)},${b.getWest().toFixed(4)},${b.getNorth().toFixed(4)},${b.getEast().toFixed(4)}`;
+                } else {
+                    const bounds = map.getBounds();
+                    bbox = `${bounds.getSouth().toFixed(4)},${bounds.getWest().toFixed(4)},${bounds.getNorth().toFixed(4)},${bounds.getEast().toFixed(4)}`;
+                }
                 const cacheKey = `${layerKey}_${bbox}`;
 
                 const badge = document.getElementById('osm-loading-badge');
@@ -848,6 +983,71 @@
                         elements = data.elements || [];
                         osmCache.set(cacheKey, elements);
                     }
+
+                    clearLayerMarkers(layerKey);
+                    const cfg = LAYER_CONFIG[layerKey];
+
+                    elements.forEach(el => {
+                        const lat = el.lat || (el.center && el.center.lat);
+                        const lng = el.lon || (el.center && el.center.lon);
+                        if (!lat || !lng) return;
+
+                        const tags = el.tags || {};
+                        const name = tags.name || (tags['addr:housenumber'] ? `House #${tags['addr:housenumber']}` : cfg.label);
+                        const sector = tags['addr:suburb'] || tags['addr:street'] || 'Chandigarh';
+
+                        const popupHTML = `
+                            <div class="min-w-[180px] space-y-1.5">
+                                <div class="text-xs font-bold text-white">${escapeHtml(name)}</div>
+                                <div class="text-[10px] text-slate-300"><i class="fa-solid fa-location-dot mr-1 text-cyan-400"></i>${escapeHtml(sector)}</div>
+                                ${tags.phone ? `<div class="text-[10px] text-slate-300"><i class="fa-solid fa-phone mr-1 text-emerald-400"></i>${escapeHtml(tags.phone)}</div>` : ''}
+                                <button onclick="window.routeToPlace(${lng}, ${lat}, '${escapeHtml(name).replace(/'/g, "\\'")}')"
+                                    class="w-full mt-1.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[10px] transition">
+                                    <i class="fa-solid fa-diamond-turn-right mr-1"></i> Route Here
+                                </button>
+                            </div>
+                        `;
+
+                        if (currentEngine === 'leaflet' && leafletPoiGroups[layerKey]) {
+                            const divIcon = L.divIcon({
+                                className: '',
+                                html: `<div style="background:${cfg.color}" class="w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] shadow-lg border border-white/80"><i class="fa-solid ${cfg.icon}"></i></div>`,
+                                iconSize: [24, 24],
+                                iconAnchor: [12, 12]
+                            });
+                            L.marker([lat, lng], { icon: divIcon }).bindPopup(popupHTML).addTo(leafletPoiGroups[layerKey]);
+                        } else if (map) {
+                            const markerEl = document.createElement('div');
+                            markerEl.className = 'w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] shadow-lg border border-white/80 cursor-pointer hover:scale-125 transition-transform';
+                            markerEl.style.backgroundColor = cfg.color;
+                            markerEl.innerHTML = `<i class="fa-solid ${cfg.icon}"></i>`;
+
+                            const marker = new maplibregl.Marker({ element: markerEl })
+                                .setLngLat([lng, lat])
+                                .setPopup(new maplibregl.Popup({ offset: 14 }).setHTML(popupHTML))
+                                .addTo(map);
+
+                            poiMarkers[layerKey].push(marker);
+                        }
+                    });
+
+                    // Update UI count
+                    const btn = document.querySelector(`.layer-toggle[data-layer="${layerKey}"]`);
+                    if (btn) btn.querySelector('.layer-count').textContent = `${elements.length} loaded`;
+                    showToast(`Loaded ${elements.length} ${cfg.label}s`, 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('Overpass API busy. Try zooming in or retrying.', 'error');
+                } finally {
+                    badge.classList.add('hidden');
+                }
+            }
+
+            function clearLayerMarkers(layerKey) {
+                (poiMarkers[layerKey] || []).forEach(m => m.remove());
+                poiMarkers[layerKey] = [];
+                if (leafletPoiGroups[layerKey]) leafletPoiGroups[layerKey].clearLayers();
+            }
 
                     clearLayerMarkers(layerKey);
                     const cfg = LAYER_CONFIG[layerKey];
@@ -999,6 +1199,20 @@
             }
 
             function updateEndpointMarker(type, coords) {
+                if (currentEngine === 'leaflet' && leafletMap) {
+                    const color = type === 'from' ? '#34d399' : '#22d3ee';
+                    const marker = L.circleMarker([coords[1], coords[0]], {
+                        radius: 8, fillColor: color, color: '#ffffff', weight: 2, fillOpacity: 1
+                    }).addTo(leafletMap);
+                    if (type === 'from') {
+                        if (leafletOriginMarker) leafletMap.removeLayer(leafletOriginMarker);
+                        leafletOriginMarker = marker;
+                    } else {
+                        if (leafletDestMarker) leafletMap.removeLayer(leafletDestMarker);
+                        leafletDestMarker = marker;
+                    }
+                    return;
+                }
                 if (currentEngine !== 'maplibre' || !map) return;
                 const color = type === 'from' ? '#34d399' : '#22d3ee';
                 const marker = new maplibregl.Marker({ color }).setLngLat(coords).addTo(map);
@@ -1058,19 +1272,26 @@
                     }
 
                     const route = data.routes[0];
-                    ensureRouteSourceAndLayer();
-                    map.getSource('route-source').setData({
-                        type: 'Feature',
-                        geometry: route.geometry
-                    });
-                    startRouteAnimation();
+                    if (currentEngine === 'leaflet' && leafletMap) {
+                        if (leafletRouteLayer) leafletMap.removeLayer(leafletRouteLayer);
+                        const latLngs = route.geometry.coordinates.map(c => [c[1], c[0]]);
+                        leafletRouteLayer = L.polyline(latLngs, { color: '#22d3ee', weight: 5, opacity: 0.9 }).addTo(leafletMap);
+                        leafletMap.fitBounds(leafletRouteLayer.getBounds(), { padding: [50, 50] });
+                    } else if (map) {
+                        ensureRouteSourceAndLayer();
+                        map.getSource('route-source').setData({
+                            type: 'Feature',
+                            geometry: route.geometry
+                        });
+                        startRouteAnimation();
 
-                    // Fit map to route bounds
-                    const coords = route.geometry.coordinates;
-                    const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-                    const isDrawerOpen = !document.getElementById('sidebar-panel').classList.contains('collapsed');
-                    const leftPad = (window.innerWidth >= 768 && isDrawerOpen) ? 360 : 60;
-                    map.fitBounds(bounds, { padding: { top: 80, bottom: 80, left: leftPad, right: 60 }, duration: 1000 });
+                        // Fit map to route bounds
+                        const coords = route.geometry.coordinates;
+                        const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
+                        const isDrawerOpen = !document.getElementById('sidebar-panel').classList.contains('collapsed');
+                        const leftPad = (window.innerWidth >= 768 && isDrawerOpen) ? 360 : 60;
+                        map.fitBounds(bounds, { padding: { top: 80, bottom: 80, left: leftPad, right: 60 }, duration: 1000 });
+                    }
 
                     // Update Summary
                     const mins = Math.max(1, Math.round(route.duration / 60));
@@ -1159,13 +1380,15 @@
             }
 
             function switchToFreeMode() {
-                currentEngine = 'maplibre';
+                currentEngine = leafletMap ? 'leaflet' : 'maplibre';
                 document.getElementById('google-map').style.display = 'none';
                 document.getElementById('map').style.display = 'block';
-                document.getElementById('engine-badge').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Free WebGL 3D Mode`;
+                document.getElementById('engine-badge').innerHTML = currentEngine === 'leaflet'
+                    ? `<span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span> Fast 2D Mode (Mobile)`
+                    : `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Free WebGL 3D Mode`;
                 document.getElementById('engine-dot').className = 'absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400';
                 document.getElementById('google-modal').classList.add('hidden');
-                showToast('Switched to Free WebGL 3D Mode', 'info');
+                showToast(`Switched to ${currentEngine === 'leaflet' ? '2D' : '3D'} Free Mode`, 'info');
             }
 
             // ---------------------------------------------------------
@@ -1245,7 +1468,7 @@
             document.querySelectorAll('.theme-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
                     const theme = btn.dataset.theme;
-                    if (theme === currentTheme || !map) return;
+                    if (theme === currentTheme) return;
                     currentTheme = theme;
                     document.querySelectorAll('.theme-btn').forEach(b => {
                         const active = b.dataset.theme === theme;
@@ -1253,11 +1476,19 @@
                             ? 'theme-btn py-2 px-1 rounded-xl text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 transition'
                             : 'theme-btn py-2 px-1 rounded-xl text-[11px] font-semibold bg-slate-800/70 text-slate-300 border border-slate-700 hover:border-cyan-400/40 transition';
                     });
-                    map.setStyle(MAP_STYLES[theme]);
-                    map.once('styledata', () => {
-                        add3DBuildingsLayer();
-                        ensureRouteSourceAndLayer();
-                    });
+                    if (currentEngine === 'leaflet' && leafletMap) {
+                        if (leafletBaseLayer) leafletMap.removeLayer(leafletBaseLayer);
+                        leafletBaseLayer = L.tileLayer(LEAFLET_TILES[theme], {
+                            maxZoom: 19,
+                            subdomains: theme === 'satellite' ? '' : 'abcd'
+                        }).addTo(leafletMap);
+                    } else if (map) {
+                        map.setStyle(MAP_STYLES[theme]);
+                        map.once('styledata', () => {
+                            add3DBuildingsLayer();
+                            ensureRouteSourceAndLayer();
+                        });
+                    }
                     showToast(`Switched theme to ${theme.toUpperCase()}`, 'info');
                 });
             });
@@ -1310,6 +1541,9 @@
                 document.getElementById('route-summary').classList.add('hidden');
                 if (originMarker) originMarker.remove();
                 if (destMarker) destMarker.remove();
+                if (leafletOriginMarker && leafletMap) { leafletMap.removeLayer(leafletOriginMarker); leafletOriginMarker = null; }
+                if (leafletDestMarker && leafletMap) { leafletMap.removeLayer(leafletDestMarker); leafletDestMarker = null; }
+                if (leafletRouteLayer && leafletMap) { leafletMap.removeLayer(leafletRouteLayer); leafletRouteLayer = null; }
                 if (map && map.getSource('route-source')) {
                     map.getSource('route-source').setData({ type: 'FeatureCollection', features: [] });
                 }
@@ -1318,6 +1552,10 @@
 
             // 3D Camera Controls
             document.getElementById('toggle-3d-btn').addEventListener('click', () => {
+                if (currentEngine === 'leaflet') {
+                    showToast('3D tilt requires WebGL (currently in fast 2D mode).', 'info');
+                    return;
+                }
                 is3D = !is3D;
                 document.getElementById('toggle-3d-btn').textContent = is3D ? '3D' : '2D';
                 if (map) {
@@ -1326,16 +1564,22 @@
             });
 
             document.getElementById('reset-north-btn').addEventListener('click', () => {
-                if (map) map.easeTo({ bearing: 0, duration: 500 });
+                if (currentEngine === 'leaflet' && leafletMap) {
+                    leafletMap.flyTo([CHANDIGARH_CENTER[1], CHANDIGARH_CENTER[0]], 13, { duration: 0.7 });
+                } else if (map) {
+                    map.easeTo({ bearing: 0, duration: 500 });
+                }
             });
 
             document.getElementById('zoom-in-btn').addEventListener('click', () => {
                 if (currentEngine === 'google' && googleMap) googleMap.setZoom(googleMap.getZoom() + 1);
+                else if (currentEngine === 'leaflet' && leafletMap) leafletMap.zoomIn();
                 else if (map) map.zoomIn();
             });
 
             document.getElementById('zoom-out-btn').addEventListener('click', () => {
                 if (currentEngine === 'google' && googleMap) googleMap.setZoom(googleMap.getZoom() - 1);
+                else if (currentEngine === 'leaflet' && leafletMap) leafletMap.zoomOut();
                 else if (map) map.zoomOut();
             });
 
@@ -1348,7 +1592,11 @@
                 navigator.geolocation.getCurrentPosition(pos => {
                     const coords = [pos.coords.longitude, pos.coords.latitude];
                     flyToPlace(coords, 'Your Location');
-                    if (map) {
+                    if (currentEngine === 'leaflet' && leafletMap) {
+                        const dotIcon = L.divIcon({ className: '', html: '<div class="pulse-dot"></div>', iconSize: [16, 16], iconAnchor: [8, 8] });
+                        if (leafletUserMarker) leafletMap.removeLayer(leafletUserMarker);
+                        leafletUserMarker = L.marker([coords[1], coords[0]], { icon: dotIcon }).addTo(leafletMap);
+                    } else if (map) {
                         const dotEl = document.createElement('div');
                         dotEl.className = 'pulse-dot';
                         if (userLocationMarker) userLocationMarker.remove();
@@ -1383,7 +1631,7 @@
             document.getElementById('switch-free-btn').addEventListener('click', switchToFreeMode);
 
             // Start on window load
-            window.addEventListener('load', initMapLibre);
+            window.addEventListener('load', initMapEngine);
         })();
     </script>
 </body>
