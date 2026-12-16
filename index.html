@@ -163,7 +163,9 @@
         }
         @media (max-width: 767px) {
             #sidebar-panel.collapsed {
-                transform: translateY(calc(100% - 56px));
+                transform: translateY(105%);
+                opacity: 0;
+                pointer-events: none;
             }
         }
         @media (min-width: 768px) {
@@ -186,77 +188,73 @@
 <body>
 
     <!-- ========================================================= -->
-    <!-- 1. MAP CANVASES (MAPLIBRE 3D DEFAULT + GOOGLE MAPS LIVE)  -->
+    <!-- 2. TOP FLOATING BAR (SLIM SEARCH & ICON BUTTONS ONLY)     -->
     <!-- ========================================================= -->
-    <div id="map"></div>
-    <div id="google-map"></div>
-
-    <!-- ========================================================= -->
-    <!-- 2. TOP FLOATING BAR (BRAND, SEARCH, MODE SWITCHER)        -->
-    <!-- ========================================================= -->
-    <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-        <!-- Brand + Sidebar Toggle -->
-        <div class="flex items-center gap-2 pointer-events-auto">
-            <button id="toggle-sidebar-btn" title="Toggle Explorer Panel"
-                class="glass-pill hover:bg-slate-800/90 text-cyan-400 w-10 h-10 rounded-xl flex items-center justify-center transition active:scale-95">
-                <i class="fa-solid fa-bars-staggered"></i>
-            </button>
-
-            <div class="glass-pill px-3.5 py-2 rounded-xl flex items-center gap-2.5">
-                <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-slate-950 font-extrabold text-xs shadow-lg shadow-cyan-500/20">
-                    CHD
-                </div>
-                <div class="leading-tight hidden sm:block">
-                    <div class="text-sm font-bold tracking-tight text-white">Chandigarh <span class="text-cyan-400">3D</span></div>
-                    <div id="engine-badge" class="text-[10px] font-medium text-emerald-400 flex items-center gap-1">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                        Free WebGL Mode
-                    </div>
-                </div>
+    <header class="fixed top-3 left-3 right-3 z-30 flex items-center justify-center pointer-events-none">
+        <div class="glass-pill rounded-full px-2 py-1.5 flex items-center gap-1.5 w-full max-w-xl pointer-events-auto shadow-2xl border border-slate-700/70">
+            <!-- Brand Emblem -->
+            <div title="Chandigarh 3D Map" class="w-7 h-7 rounded-full bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-slate-950 font-extrabold text-[10px] shrink-0">
+                CHD
             </div>
-        </div>
 
-        <!-- Global Search Bar (Nominatim / Google Places) -->
-        <div class="relative flex-1 max-w-md min-w-[180px] pointer-events-auto">
-            <div class="glass-pill rounded-xl flex items-center px-3 py-1.5 focus-within:border-cyan-400/70 transition">
-                <i class="fa-solid fa-magnifying-glass text-slate-400 text-sm mr-2.5"></i>
+            <!-- Slim Search Input -->
+            <div class="relative flex-1 flex items-center min-w-0 px-1.5">
+                <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs mr-2 shrink-0"></i>
                 <input id="global-search" type="text" autocomplete="off"
-                    placeholder="Search sector, house, hospital, shop..."
-                    class="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none py-1">
-                <button id="clear-search-btn" class="hidden text-slate-400 hover:text-white ml-2 text-xs p-1">
+                    placeholder="Search Chandigarh sector, hospital, shop..."
+                    class="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none">
+                <button id="clear-search-btn" class="hidden text-slate-400 hover:text-white ml-1 text-xs p-1">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
+                <!-- Autocomplete Dropdown -->
+                <div id="search-results" class="hidden absolute top-full mt-3 -left-8 -right-8 glass-panel rounded-2xl overflow-hidden max-h-64 overflow-y-auto custom-scroll z-50"></div>
             </div>
-            <!-- Autocomplete Dropdown -->
-            <div id="search-results" class="hidden absolute top-full mt-2 left-0 right-0 glass-panel rounded-xl overflow-hidden max-h-64 overflow-y-auto custom-scroll z-50"></div>
-        </div>
 
-        <!-- Right Controls: Hybrid Mode Toggle -->
-        <div class="flex items-center gap-2 pointer-events-auto">
-            <button id="open-google-modal-btn"
-                class="glass-pill hover:border-cyan-400/60 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white flex items-center gap-2 transition active:scale-95">
-                <i class="fa-brands fa-google text-cyan-400"></i>
-                <span id="google-toggle-label" class="hidden sm:inline">Switch to Google Live</span>
-                <span class="sm:hidden">Google</span>
-            </button>
+            <!-- Compact Action Icons (Open Drawer to Specific Tab / Google Modal) -->
+            <div class="flex items-center gap-1 shrink-0 border-l border-slate-700/70 pl-1.5">
+                <button data-open-tab="explore" title="POI Layers & Theme"
+                    class="quick-drawer-btn w-8 h-8 rounded-full hover:bg-slate-800 text-cyan-400 flex items-center justify-center text-xs transition active:scale-95">
+                    <i class="fa-solid fa-layer-group"></i>
+                </button>
+                <button data-open-tab="directions" title="Directions & Routes"
+                    class="quick-drawer-btn w-8 h-8 rounded-full hover:bg-slate-800 text-emerald-400 flex items-center justify-center text-xs transition active:scale-95">
+                    <i class="fa-solid fa-diamond-turn-right"></i>
+                </button>
+                <button data-open-tab="landmarks" title="Sectors & Landmarks"
+                    class="quick-drawer-btn w-8 h-8 rounded-full hover:bg-slate-800 text-amber-400 flex items-center justify-center text-xs transition active:scale-95">
+                    <i class="fa-solid fa-location-dot"></i>
+                </button>
+                <button id="open-google-modal-btn" title="Switch to Google Maps Live"
+                    class="w-8 h-8 rounded-full hover:bg-slate-800 text-white flex items-center justify-center text-xs transition active:scale-95 relative">
+                    <i class="fa-brands fa-google text-cyan-300"></i>
+                    <span id="engine-dot" class="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                </button>
+            </div>
         </div>
     </header>
 
     <!-- ========================================================= -->
-    <!-- 3. COLLAPSIBLE SIDEBAR / MOBILE BOTTOM SHEET              -->
+    <!-- 3. COLLAPSIBLE DRAWER (STARTS CLOSED FOR FULL-SCREEN MAP) -->
     <!-- ========================================================= -->
     <aside id="sidebar-panel"
-        class="glass-panel fixed z-20 flex flex-col overflow-hidden
+        class="glass-panel collapsed fixed z-20 flex flex-col overflow-hidden
                bottom-0 left-0 right-0 max-h-[72vh] rounded-t-2xl
-               md:top-[70px] md:left-3 md:right-auto md:bottom-10 md:w-[340px] md:max-h-none md:rounded-2xl">
+               md:top-[64px] md:left-3 md:right-auto md:bottom-8 md:w-[330px] md:max-h-none md:rounded-2xl">
 
-        <!-- Mobile Drag Handle -->
-        <div id="mobile-sheet-handle" class="md:hidden w-full py-2.5 flex items-center justify-center cursor-pointer border-b border-slate-700/50">
-            <div class="w-12 h-1.5 bg-slate-500/70 rounded-full"></div>
+        <!-- Drawer Header with Close Button -->
+        <div class="flex items-center justify-between px-3.5 py-2 border-b border-slate-700/60 bg-slate-900/60">
+            <span id="engine-badge" class="text-[11px] font-semibold text-emerald-400 flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                Free WebGL 3D Mode
+            </span>
+            <button id="close-sidebar-btn" title="Close Panel"
+                class="w-7 h-7 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center text-xs transition">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
         </div>
 
         <!-- Tab Navigation -->
-        <div class="flex border-b border-slate-700/60 bg-slate-900/40 px-2 pt-2 gap-1">
+        <div class="flex border-b border-slate-700/60 bg-slate-900/40 px-2 pt-1.5 gap-1">
             <button data-tab="explore" class="tab-btn flex-1 py-2 rounded-t-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-800/80 text-cyan-400 border-b-2 border-cyan-400 transition">
                 <i class="fa-solid fa-layer-group"></i> Explore
             </button>
@@ -448,41 +446,37 @@
     <!-- ========================================================= -->
     <!-- 4. FLOATING BOTTOM-RIGHT 3D & GEOLOCATION CONTROLS        -->
     <!-- ========================================================= -->
-    <div class="fixed right-3 bottom-12 z-20 flex flex-col gap-2">
+    <div class="fixed right-3 bottom-4 z-20 flex flex-col gap-1.5">
         <button id="toggle-3d-btn" title="Toggle 2D / 3D Tilt"
-            class="glass-pill w-10 h-10 rounded-xl flex items-center justify-center text-xs font-extrabold text-cyan-400 hover:bg-slate-800 transition active:scale-95">
+            class="glass-pill w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-extrabold text-cyan-400 hover:bg-slate-800 transition active:scale-95">
             3D
         </button>
         <button id="locate-me-btn" title="Use My Location"
-            class="glass-pill w-10 h-10 rounded-xl flex items-center justify-center text-emerald-400 hover:bg-slate-800 transition active:scale-95">
+            class="glass-pill w-9 h-9 rounded-full flex items-center justify-center text-emerald-400 hover:bg-slate-800 transition active:scale-95 text-xs">
             <i class="fa-solid fa-location-arrow"></i>
         </button>
         <button id="reset-north-btn" title="Reset North"
-            class="glass-pill w-10 h-10 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition active:scale-95">
+            class="glass-pill w-9 h-9 rounded-full flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition active:scale-95 text-xs">
             <i class="fa-regular fa-compass"></i>
         </button>
-        <div class="glass-pill rounded-xl flex flex-col overflow-hidden">
-            <button id="zoom-in-btn" title="Zoom In" class="w-10 h-9 flex items-center justify-center text-slate-200 hover:bg-slate-800 border-b border-slate-700/60">
-                <i class="fa-solid fa-plus text-xs"></i>
+        <div class="glass-pill rounded-full flex flex-col overflow-hidden">
+            <button id="zoom-in-btn" title="Zoom In" class="w-9 h-8 flex items-center justify-center text-slate-200 hover:bg-slate-800 border-b border-slate-700/60">
+                <i class="fa-solid fa-plus text-[11px]"></i>
             </button>
-            <button id="zoom-out-btn" title="Zoom Out" class="w-10 h-9 flex items-center justify-center text-slate-200 hover:bg-slate-800">
-                <i class="fa-solid fa-minus text-xs"></i>
+            <button id="zoom-out-btn" title="Zoom Out" class="w-9 h-8 flex items-center justify-center text-slate-200 hover:bg-slate-800">
+                <i class="fa-solid fa-minus text-[11px]"></i>
             </button>
         </div>
     </div>
 
     <!-- ========================================================= -->
-    <!-- 5. FOOTER BADGE (GITHUB PAGES READY)                      -->
+    <!-- 5. MINIMAL ATTRIBUTION CHIP                               -->
     <!-- ========================================================= -->
-    <footer class="fixed bottom-2 left-3 right-3 z-10 flex items-center justify-between pointer-events-none">
-        <div class="hidden md:flex glass-pill px-2.5 py-1 rounded-lg text-[10px] text-slate-400 items-center gap-1.5 pointer-events-auto">
-            <i class="fa-brands fa-github text-white"></i>
-            Ready for GitHub Pages • Zero Backend Required
-        </div>
-        <div class="glass-pill px-2.5 py-1 rounded-lg text-[10px] text-slate-400 ml-auto pointer-events-auto">
-            © OpenStreetMap • OpenFreeMap • OSRM
-        </div>
-    </footer>
+    <div class="fixed bottom-1.5 left-2.5 z-10 pointer-events-none opacity-60 hover:opacity-100 transition">
+        <span class="text-[9px] text-slate-300 bg-slate-950/60 px-2 py-0.5 rounded-full pointer-events-auto">
+            © OSM • OpenFreeMap • OSRM
+        </span>
+    </div>
 
     <!-- ========================================================= -->
     <!-- 6. HYBRID GOOGLE MAPS API KEY MODAL                       -->
@@ -1074,7 +1068,9 @@
                     // Fit map to route bounds
                     const coords = route.geometry.coordinates;
                     const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-                    map.fitBounds(bounds, { padding: { top: 90, bottom: 90, left: 380, right: 80 }, duration: 1000 });
+                    const isDrawerOpen = !document.getElementById('sidebar-panel').classList.contains('collapsed');
+                    const leftPad = (window.innerWidth >= 768 && isDrawerOpen) ? 360 : 60;
+                    map.fitBounds(bounds, { padding: { top: 80, bottom: 80, left: leftPad, right: 60 }, duration: 1000 });
 
                     // Update Summary
                     const mins = Math.max(1, Math.round(route.duration / 60));
@@ -1153,7 +1149,7 @@
 
                     currentEngine = 'google';
                     document.getElementById('engine-badge').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span> Google Live Mode`;
-                    document.getElementById('google-toggle-label').textContent = 'Google Live Active';
+                    document.getElementById('engine-dot').className = 'absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-cyan-400';
                     document.getElementById('google-modal').classList.add('hidden');
                     showToast('Switched to Google Maps Live with Traffic!', 'success');
                 } catch (err) {
@@ -1166,8 +1162,8 @@
                 currentEngine = 'maplibre';
                 document.getElementById('google-map').style.display = 'none';
                 document.getElementById('map').style.display = 'block';
-                document.getElementById('engine-badge').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Free WebGL Mode`;
-                document.getElementById('google-toggle-label').textContent = 'Switch to Google Live';
+                document.getElementById('engine-badge').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Free WebGL 3D Mode`;
+                document.getElementById('engine-dot').className = 'absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400';
                 document.getElementById('google-modal').classList.add('hidden');
                 showToast('Switched to Free WebGL 3D Mode', 'info');
             }
@@ -1193,12 +1189,28 @@
                 btn.addEventListener('click', () => switchTab(btn.dataset.tab));
             });
 
-            // Sidebar & mobile bottom sheet toggle
-            document.getElementById('toggle-sidebar-btn').addEventListener('click', () => {
-                document.getElementById('sidebar-panel').classList.toggle('collapsed');
+            // Quick top-bar icon triggers for collapsible drawer
+            const sidebarPanel = document.getElementById('sidebar-panel');
+            let activeDrawerTab = null;
+
+            document.querySelectorAll('.quick-drawer-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const targetTab = btn.dataset.openTab;
+                    const isCurrentlyOpen = !sidebarPanel.classList.contains('collapsed');
+                    if (isCurrentlyOpen && activeDrawerTab === targetTab) {
+                        sidebarPanel.classList.add('collapsed');
+                        activeDrawerTab = null;
+                    } else {
+                        switchTab(targetTab);
+                        sidebarPanel.classList.remove('collapsed');
+                        activeDrawerTab = targetTab;
+                    }
+                });
             });
-            document.getElementById('mobile-sheet-handle').addEventListener('click', () => {
-                document.getElementById('sidebar-panel').classList.toggle('collapsed');
+
+            document.getElementById('close-sidebar-btn').addEventListener('click', () => {
+                sidebarPanel.classList.add('collapsed');
+                activeDrawerTab = null;
             });
 
             // Layer toggles
