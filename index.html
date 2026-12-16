@@ -1,0 +1,1378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Chandigarh 3D Interactive Map — Hybrid Explorer</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- MapLibre GL JS (Free WebGL 3D Engine) -->
+    <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        cyber: {
+                            bg: 'rgba(15, 23, 42, 0.78)',
+                            border: 'rgba(56, 189, 248, 0.25)',
+                            accent: '#22d3ee',
+                            emerald: '#34d399',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Core layout & full-bleed map canvas */
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b1120;
+            color: #f8fafc;
+            font-family: 'Inter', sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        #map, #google-map {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #google-map {
+            display: none;
+            z-index: 2;
+        }
+
+        /* Glassmorphic panels */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.65);
+        }
+
+        .glass-pill {
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+        }
+
+        /* Custom scrollbars for sidebars */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: rgba(34, 211, 238, 0.6);
+        }
+
+        /* MapLibre Popup Override for Dark Glass Aesthetic */
+        .maplibregl-popup-content {
+            background: rgba(15, 23, 42, 0.92) !important;
+            backdrop-filter: blur(12px);
+            color: #f8fafc !important;
+            border: 1px solid rgba(34, 211, 238, 0.35) !important;
+            border-radius: 14px !important;
+            padding: 12px 14px !important;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6) !important;
+            font-family: 'Inter', sans-serif !important;
+        }
+        .maplibregl-popup-tip {
+            border-top-color: rgba(15, 23, 42, 0.92) !important;
+            border-bottom-color: rgba(15, 23, 42, 0.92) !important;
+        }
+        .maplibregl-popup-close-button {
+            color: #94a3b8 !important;
+            font-size: 16px !important;
+            padding: 4px 8px !important;
+        }
+        .maplibregl-popup-close-button:hover {
+            color: #22d3ee !important;
+            background: transparent !important;
+        }
+
+        /* Custom pulsing marker for user location */
+        .pulse-dot {
+            width: 16px;
+            height: 16px;
+            background: #22d3ee;
+            border: 3px solid #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 0 0 rgba(34, 211, 238, 0.7);
+            animation: pulse-ring 1.8s infinite;
+        }
+        @keyframes pulse-ring {
+            0% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.7); }
+            70% { box-shadow: 0 0 0 18px rgba(34, 211, 238, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); }
+        }
+
+        /* Toast notifications */
+        #toast-container {
+            position: fixed;
+            bottom: 52px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 60;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            align-items: center;
+        }
+
+        /* Hide scrollbars on horizontal landmark chip bar */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Mobile bottom sheet transition */
+        #sidebar-panel {
+            transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+        }
+        @media (max-width: 767px) {
+            #sidebar-panel.collapsed {
+                transform: translateY(calc(100% - 56px));
+            }
+        }
+        @media (min-width: 768px) {
+            #sidebar-panel.collapsed {
+                transform: translateX(-115%);
+                opacity: 0;
+                pointer-events: none;
+            }
+        }
+
+        /* Glowing active state for route/layer buttons */
+        .btn-glow-cyan {
+            box-shadow: 0 0 16px rgba(34, 211, 238, 0.35);
+        }
+        .btn-glow-emerald {
+            box-shadow: 0 0 16px rgba(52, 211, 153, 0.35);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ========================================================= -->
+    <!-- 1. MAP CANVASES (MAPLIBRE 3D DEFAULT + GOOGLE MAPS LIVE)  -->
+    <!-- ========================================================= -->
+    <div id="map"></div>
+    <div id="google-map"></div>
+
+    <!-- ========================================================= -->
+    <!-- 2. TOP FLOATING BAR (BRAND, SEARCH, MODE SWITCHER)        -->
+    <!-- ========================================================= -->
+    <header class="fixed top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <!-- Brand + Sidebar Toggle -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <button id="toggle-sidebar-btn" title="Toggle Explorer Panel"
+                class="glass-pill hover:bg-slate-800/90 text-cyan-400 w-10 h-10 rounded-xl flex items-center justify-center transition active:scale-95">
+                <i class="fa-solid fa-bars-staggered"></i>
+            </button>
+
+            <div class="glass-pill px-3.5 py-2 rounded-xl flex items-center gap-2.5">
+                <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-cyan-400 to-emerald-400 flex items-center justify-center text-slate-950 font-extrabold text-xs shadow-lg shadow-cyan-500/20">
+                    CHD
+                </div>
+                <div class="leading-tight hidden sm:block">
+                    <div class="text-sm font-bold tracking-tight text-white">Chandigarh <span class="text-cyan-400">3D</span></div>
+                    <div id="engine-badge" class="text-[10px] font-medium text-emerald-400 flex items-center gap-1">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        Free WebGL Mode
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Global Search Bar (Nominatim / Google Places) -->
+        <div class="relative flex-1 max-w-md min-w-[180px] pointer-events-auto">
+            <div class="glass-pill rounded-xl flex items-center px-3 py-1.5 focus-within:border-cyan-400/70 transition">
+                <i class="fa-solid fa-magnifying-glass text-slate-400 text-sm mr-2.5"></i>
+                <input id="global-search" type="text" autocomplete="off"
+                    placeholder="Search sector, house, hospital, shop..."
+                    class="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none py-1">
+                <button id="clear-search-btn" class="hidden text-slate-400 hover:text-white ml-2 text-xs p-1">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <!-- Autocomplete Dropdown -->
+            <div id="search-results" class="hidden absolute top-full mt-2 left-0 right-0 glass-panel rounded-xl overflow-hidden max-h-64 overflow-y-auto custom-scroll z-50"></div>
+        </div>
+
+        <!-- Right Controls: Hybrid Mode Toggle -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <button id="open-google-modal-btn"
+                class="glass-pill hover:border-cyan-400/60 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white flex items-center gap-2 transition active:scale-95">
+                <i class="fa-brands fa-google text-cyan-400"></i>
+                <span id="google-toggle-label" class="hidden sm:inline">Switch to Google Live</span>
+                <span class="sm:hidden">Google</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ========================================================= -->
+    <!-- 3. COLLAPSIBLE SIDEBAR / MOBILE BOTTOM SHEET              -->
+    <!-- ========================================================= -->
+    <aside id="sidebar-panel"
+        class="glass-panel fixed z-20 flex flex-col overflow-hidden
+               bottom-0 left-0 right-0 max-h-[72vh] rounded-t-2xl
+               md:top-[70px] md:left-3 md:right-auto md:bottom-10 md:w-[340px] md:max-h-none md:rounded-2xl">
+
+        <!-- Mobile Drag Handle -->
+        <div id="mobile-sheet-handle" class="md:hidden w-full py-2.5 flex items-center justify-center cursor-pointer border-b border-slate-700/50">
+            <div class="w-12 h-1.5 bg-slate-500/70 rounded-full"></div>
+        </div>
+
+        <!-- Tab Navigation -->
+        <div class="flex border-b border-slate-700/60 bg-slate-900/40 px-2 pt-2 gap-1">
+            <button data-tab="explore" class="tab-btn flex-1 py-2 rounded-t-lg text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-800/80 text-cyan-400 border-b-2 border-cyan-400 transition">
+                <i class="fa-solid fa-layer-group"></i> Explore
+            </button>
+            <button data-tab="directions" class="tab-btn flex-1 py-2 rounded-t-lg text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-400 hover:text-white transition">
+                <i class="fa-solid fa-diamond-turn-right"></i> Directions
+            </button>
+            <button data-tab="landmarks" class="tab-btn flex-1 py-2 rounded-t-lg text-xs font-semibold flex items-center justify-center gap-1.5 text-slate-400 hover:text-white transition">
+                <i class="fa-solid fa-location-dot"></i> Sectors
+            </button>
+        </div>
+
+        <!-- Scrollable Tab Body -->
+        <div class="flex-1 overflow-y-auto custom-scroll p-4 space-y-4">
+
+            <!-- TAB 1: EXPLORE & LIVE OSM LAYERS -->
+            <div id="tab-explore" class="space-y-4">
+                <!-- Status & Fetch Action -->
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-sm font-bold text-white">Live Data Layers</h2>
+                        <p class="text-[11px] text-slate-400">OpenStreetMap Overpass API in view</p>
+                    </div>
+                    <span id="osm-loading-badge" class="hidden text-[10px] font-medium px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 flex items-center gap-1">
+                        <i class="fa-solid fa-circle-notch fa-spin"></i> Loading
+                    </span>
+                </div>
+
+                <!-- Layer Toggle Buttons -->
+                <div class="grid grid-cols-2 gap-2">
+                    <button data-layer="hospitals" class="layer-toggle glass-pill p-3 rounded-xl text-left transition border border-slate-700/60 hover:border-rose-400/50 group">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="w-7 h-7 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center text-sm">
+                                <i class="fa-solid fa-hospital"></i>
+                            </span>
+                            <span class="layer-dot w-2 h-2 rounded-full bg-slate-600"></span>
+                        </div>
+                        <div class="text-xs font-semibold text-white">Hospitals</div>
+                        <div class="text-[10px] text-slate-400 layer-count">Tap to load</div>
+                    </button>
+
+                    <button data-layer="shops" class="layer-toggle glass-pill p-3 rounded-xl text-left transition border border-slate-700/60 hover:border-amber-400/50 group">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-sm">
+                                <i class="fa-solid fa-store"></i>
+                            </span>
+                            <span class="layer-dot w-2 h-2 rounded-full bg-slate-600"></span>
+                        </div>
+                        <div class="text-xs font-semibold text-white">Shops & SCOs</div>
+                        <div class="text-[10px] text-slate-400 layer-count">Tap to load</div>
+                    </button>
+
+                    <button data-layer="residential" class="layer-toggle glass-pill p-3 rounded-xl text-left transition border border-slate-700/60 hover:border-cyan-400/50 group">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="w-7 h-7 rounded-lg bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-sm">
+                                <i class="fa-solid fa-house-chimney"></i>
+                            </span>
+                            <span class="layer-dot w-2 h-2 rounded-full bg-slate-600"></span>
+                        </div>
+                        <div class="text-xs font-semibold text-white">Houses & Grid</div>
+                        <div class="text-[10px] text-slate-400 layer-count">Tap to load</div>
+                    </button>
+
+                    <button data-layer="parks" class="layer-toggle glass-pill p-3 rounded-xl text-left transition border border-slate-700/60 hover:border-emerald-400/50 group">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm">
+                                <i class="fa-solid fa-tree"></i>
+                            </span>
+                            <span class="layer-dot w-2 h-2 rounded-full bg-slate-600"></span>
+                        </div>
+                        <div class="text-xs font-semibold text-white">Parks & Green</div>
+                        <div class="text-[10px] text-slate-400 layer-count">Tap to load</div>
+                    </button>
+                </div>
+
+                <!-- Refresh View Hint -->
+                <button id="refresh-layers-btn" class="w-full py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-xs font-medium text-cyan-300 border border-slate-700 flex items-center justify-center gap-2 transition">
+                    <i class="fa-solid fa-rotate"></i> Reload Active Layers in Current View
+                </button>
+
+                <!-- Theme Switcher -->
+                <div class="pt-2 border-t border-slate-700/60">
+                    <div class="text-xs font-semibold text-slate-300 mb-2">Map Visual Theme</div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button data-theme="bright" class="theme-btn py-2 px-1 rounded-xl text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 transition">
+                            <i class="fa-solid fa-sun mr-1"></i> Bright
+                        </button>
+                        <button data-theme="dark" class="theme-btn py-2 px-1 rounded-xl text-[11px] font-semibold bg-slate-800/70 text-slate-300 border border-slate-700 hover:border-cyan-400/40 transition">
+                            <i class="fa-solid fa-moon mr-1"></i> Dark Neon
+                        </button>
+                        <button data-theme="satellite" class="theme-btn py-2 px-1 rounded-xl text-[11px] font-semibold bg-slate-800/70 text-slate-300 border border-slate-700 hover:border-cyan-400/40 transition">
+                            <i class="fa-solid fa-satellite mr-1"></i> Satellite
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Legend / Tips -->
+                <div class="bg-slate-900/60 rounded-xl p-3 border border-slate-800 text-[11px] text-slate-300 space-y-1.5">
+                    <div class="font-semibold text-cyan-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-cube"></i> 3D Camera Controls
+                    </div>
+                    <p>• <b>Drag</b> to pan • <b>Right-drag</b> (or 2-finger twist) to rotate & tilt 3D buildings.</p>
+                    <p>• Click any POI marker for details & instant <b>Route Here</b> button.</p>
+                </div>
+            </div>
+
+            <!-- TAB 2: DIRECTIONS & OSRM / GOOGLE ROUTING -->
+            <div id="tab-directions" class="hidden space-y-3">
+                <!-- Travel Modes -->
+                <div class="grid grid-cols-3 gap-1.5 bg-slate-900/60 p-1 rounded-xl border border-slate-800">
+                    <button data-profile="driving" class="route-mode-btn py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 text-slate-950 transition flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-car"></i> Drive
+                    </button>
+                    <button data-profile="cycling" class="route-mode-btn py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-bicycle"></i> Cycle
+                    </button>
+                    <button data-profile="walking" class="route-mode-btn py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-person-walking"></i> Walk
+                    </button>
+                </div>
+
+                <!-- From / To Inputs -->
+                <div class="space-y-2">
+                    <div class="relative flex items-center bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 focus-within:border-emerald-400">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 mr-2.5 shrink-0"></span>
+                        <input id="route-from-input" type="text" placeholder="Origin (or tap map)"
+                            class="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none">
+                        <button id="pick-from-btn" title="Pick Origin on Map" class="text-slate-400 hover:text-emerald-400 ml-1.5 text-xs">
+                            <i class="fa-solid fa-crosshairs"></i>
+                        </button>
+                    </div>
+
+                    <div class="relative flex items-center bg-slate-900/80 border border-slate-700 rounded-xl px-3 py-2 focus-within:border-cyan-400">
+                        <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 mr-2.5 shrink-0"></span>
+                        <input id="route-to-input" type="text" placeholder="Destination (or tap map)"
+                            class="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none">
+                        <button id="pick-to-btn" title="Pick Destination on Map" class="text-slate-400 hover:text-cyan-400 ml-1.5 text-xs">
+                            <i class="fa-solid fa-location-crosshairs"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex gap-2">
+                    <button id="calculate-route-btn" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 text-slate-950 font-bold text-xs shadow-lg shadow-cyan-500/20 transition active:scale-95 flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-route"></i> Get Route
+                    </button>
+                    <button id="swap-route-btn" title="Swap Origin & Destination" class="px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                        <i class="fa-solid fa-right-left"></i>
+                    </button>
+                    <button id="clear-route-btn" title="Clear Route" class="px-3 rounded-xl bg-slate-800 hover:bg-rose-500/20 hover:text-rose-400 hover:border-rose-500/40 text-slate-300 border border-slate-700 transition">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </div>
+
+                <div id="pick-mode-hint" class="hidden text-[11px] bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 px-3 py-2 rounded-xl text-center">
+                    Click anywhere on the map to set point...
+                </div>
+
+                <!-- Route Summary & Steps -->
+                <div id="route-summary" class="hidden space-y-2.5 pt-2 border-t border-slate-700/60">
+                    <div class="flex items-center justify-between bg-slate-900/70 p-3 rounded-xl border border-cyan-500/30">
+                        <div>
+                            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Estimated Time</div>
+                            <div id="route-duration" class="text-lg font-extrabold text-cyan-400">-- min</div>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Distance</div>
+                            <div id="route-distance" class="text-lg font-extrabold text-emerald-400">-- km</div>
+                        </div>
+                    </div>
+
+                    <div class="text-[11px] font-semibold text-slate-300 flex items-center justify-between">
+                        <span>Turn-by-Turn Steps</span>
+                        <span id="route-provider-badge" class="text-[10px] text-cyan-400">OSRM Free</span>
+                    </div>
+                    <ol id="route-steps-list" class="space-y-1.5 text-xs text-slate-300 max-h-56 overflow-y-auto custom-scroll pr-1"></ol>
+                </div>
+            </div>
+
+            <!-- TAB 3: QUICK JUMP LANDMARKS & SECTORS -->
+            <div id="tab-landmarks" class="hidden space-y-2.5">
+                <p class="text-[11px] text-slate-400">Jump straight to Chandigarh's iconic sectors, hospitals & hubs in 3D:</p>
+                <div id="landmarks-list" class="grid grid-cols-1 gap-1.5"></div>
+            </div>
+
+        </div>
+    </aside>
+
+    <!-- ========================================================= -->
+    <!-- 4. FLOATING BOTTOM-RIGHT 3D & GEOLOCATION CONTROLS        -->
+    <!-- ========================================================= -->
+    <div class="fixed right-3 bottom-12 z-20 flex flex-col gap-2">
+        <button id="toggle-3d-btn" title="Toggle 2D / 3D Tilt"
+            class="glass-pill w-10 h-10 rounded-xl flex items-center justify-center text-xs font-extrabold text-cyan-400 hover:bg-slate-800 transition active:scale-95">
+            3D
+        </button>
+        <button id="locate-me-btn" title="Use My Location"
+            class="glass-pill w-10 h-10 rounded-xl flex items-center justify-center text-emerald-400 hover:bg-slate-800 transition active:scale-95">
+            <i class="fa-solid fa-location-arrow"></i>
+        </button>
+        <button id="reset-north-btn" title="Reset North"
+            class="glass-pill w-10 h-10 rounded-xl flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 transition active:scale-95">
+            <i class="fa-regular fa-compass"></i>
+        </button>
+        <div class="glass-pill rounded-xl flex flex-col overflow-hidden">
+            <button id="zoom-in-btn" title="Zoom In" class="w-10 h-9 flex items-center justify-center text-slate-200 hover:bg-slate-800 border-b border-slate-700/60">
+                <i class="fa-solid fa-plus text-xs"></i>
+            </button>
+            <button id="zoom-out-btn" title="Zoom Out" class="w-10 h-9 flex items-center justify-center text-slate-200 hover:bg-slate-800">
+                <i class="fa-solid fa-minus text-xs"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- 5. FOOTER BADGE (GITHUB PAGES READY)                      -->
+    <!-- ========================================================= -->
+    <footer class="fixed bottom-2 left-3 right-3 z-10 flex items-center justify-between pointer-events-none">
+        <div class="hidden md:flex glass-pill px-2.5 py-1 rounded-lg text-[10px] text-slate-400 items-center gap-1.5 pointer-events-auto">
+            <i class="fa-brands fa-github text-white"></i>
+            Ready for GitHub Pages • Zero Backend Required
+        </div>
+        <div class="glass-pill px-2.5 py-1 rounded-lg text-[10px] text-slate-400 ml-auto pointer-events-auto">
+            © OpenStreetMap • OpenFreeMap • OSRM
+        </div>
+    </footer>
+
+    <!-- ========================================================= -->
+    <!-- 6. HYBRID GOOGLE MAPS API KEY MODAL                       -->
+    <!-- ========================================================= -->
+    <div id="google-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+        <div class="glass-panel w-full max-w-md rounded-2xl p-5 space-y-4 border border-cyan-400/30">
+            <div class="flex items-start justify-between">
+                <div>
+                    <h3 class="text-base font-bold text-white flex items-center gap-2">
+                        <i class="fa-brands fa-google text-cyan-400"></i>
+                        Hybrid Google Maps Live Mode
+                    </h3>
+                    <p class="text-xs text-slate-400 mt-0.5">Optional upgrade for real-time traffic & Google Places</p>
+                </div>
+                <button id="close-google-modal-btn" class="text-slate-400 hover:text-white p-1">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="bg-slate-900/70 border border-slate-700/80 rounded-xl p-3 text-xs text-slate-300 space-y-1.5">
+                <p><i class="fa-solid fa-shield-halved text-emerald-400 mr-1.5"></i><b>GitHub Pages Security Tip:</b></p>
+                <p class="text-[11px] text-slate-400">
+                    Your key is stored <b>only in your browser's localStorage</b>. Always restrict your Google Cloud key by HTTP referrer (e.g., <code class="text-cyan-300">https://yourusername.github.io/*</code>) and enable Maps JavaScript API, Places API, and Directions API.
+                </p>
+            </div>
+
+            <div class="space-y-1.5">
+                <label class="text-xs font-semibold text-slate-300">Google Maps JavaScript API Key</label>
+                <input id="google-api-key-input" type="password" placeholder="AIzaSy..."
+                    class="w-full bg-slate-950/80 border border-slate-700 focus:border-cyan-400 rounded-xl px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none">
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-1">
+                <button id="activate-google-btn" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 font-bold text-xs hover:from-cyan-400 hover:to-emerald-400 transition">
+                    Switch to Google Live
+                </button>
+                <button id="switch-free-btn" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-slate-700 transition">
+                    Use Free 3D Mode
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container"></div>
+
+    <!-- ========================================================= -->
+    <!-- 7. APPLICATION JAVASCRIPT                                 -->
+    <!-- ========================================================= -->
+    <script>
+        (function () {
+            'use strict';
+
+            // ---------------------------------------------------------
+            // A. CONSTANTS & CHANDIGARH LANDMARKS
+            // ---------------------------------------------------------
+            const CHANDIGARH_CENTER = [76.7794, 30.7333]; // [lng, lat]
+            const DEFAULT_ZOOM = 12.8;
+            const DEFAULT_PITCH = 52;
+            const DEFAULT_BEARING = -15;
+
+            const LANDMARKS = [
+                { name: 'Sector 17 Plaza', desc: 'City Centre & Shopping Hub', icon: 'fa-building-columns', color: 'text-cyan-400', coords: [76.7834, 30.7415] },
+                { name: 'PGIMER Hospital', desc: 'Premier Medical Institute', icon: 'fa-hospital', color: 'text-rose-400', coords: [76.7751, 30.7652] },
+                { name: 'Sukhna Lake', desc: 'Iconic Reservoir & Promenade', icon: 'fa-water', color: 'text-sky-400', coords: [76.8188, 30.7421] },
+                { name: 'Rock Garden', desc: 'Nek Chand Sculpture Park', icon: 'fa-gem', color: 'text-emerald-400', coords: [76.8054, 30.7525] },
+                { name: 'Elante Mall', desc: 'Industrial Area Phase 1', icon: 'fa-bag-shopping', color: 'text-amber-400', coords: [76.8013, 30.7055] },
+                { name: 'GMCH-32', desc: 'Govt. Medical College & Hospital', icon: 'fa-kit-medical', color: 'text-rose-400', coords: [76.7779, 30.7086] },
+                { name: 'GMSH-16', desc: 'Multi-Specialty Hospital Sec-16', icon: 'fa-hospital-user', color: 'text-rose-400', coords: [76.7757, 30.7481] },
+                { name: 'Sector 22 Market', desc: 'Shastri Market & Mobile Hub', icon: 'fa-store', color: 'text-amber-400', coords: [76.7712, 30.7311] },
+                { name: 'ISBT Sector 17', desc: 'Inter-State Bus Terminus', icon: 'fa-bus', color: 'text-indigo-400', coords: [76.7785, 30.7412] },
+                { name: 'ISBT Sector 43', desc: 'Main Regional Bus Terminal', icon: 'fa-bus-simple', color: 'text-indigo-400', coords: [76.7438, 30.7196] }
+            ];
+
+            // MapLibre Vector & Raster Styles
+            const MAP_STYLES = {
+                bright: 'https://tiles.openfreemap.org/styles/liberty',
+                dark: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+                satellite: {
+                    version: 8,
+                    sources: {
+                        'esri-sat': {
+                            type: 'raster',
+                            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+                            tileSize: 256,
+                            attribution: 'Esri World Imagery'
+                        }
+                    },
+                    layers: [{ id: 'esri-sat-layer', type: 'raster', source: 'esri-sat', minzoom: 0, maxzoom: 19 }]
+                }
+            };
+
+            // Application State
+            let currentEngine = 'maplibre'; // 'maplibre' | 'google'
+            let currentTheme = 'bright';
+            let is3D = true;
+            let map = null;
+            let googleMap = null;
+            let googleDirectionsService = null;
+            let googleDirectionsRenderer = null;
+            let googleTrafficLayer = null;
+            let googleMarkers = [];
+
+            let activeLayers = new Set();
+            let osmCache = new Map();
+            let poiMarkers = { hospitals: [], shops: [], residential: [], parks: [] };
+            let userLocationMarker = null;
+
+            // Routing State
+            let routeProfile = 'driving'; // 'driving' | 'cycling' | 'walking'
+            let originCoord = null; // [lng, lat]
+            let destCoord = null;   // [lng, lat]
+            let originMarker = null;
+            let destMarker = null;
+            let pickMode = null; // 'from' | 'to' | null
+            let routeAnimationId = null;
+
+            // ---------------------------------------------------------
+            // B. TOAST NOTIFICATION HELPER (NO alert() EVER)
+            // ---------------------------------------------------------
+            function showToast(message, type = 'info') {
+                const container = document.getElementById('toast-container');
+                const toast = document.createElement('div');
+                const colors = {
+                    info: 'border-cyan-400/50 text-cyan-200',
+                    success: 'border-emerald-400/50 text-emerald-200',
+                    error: 'border-rose-400/50 text-rose-200'
+                };
+                toast.className = `glass-panel px-4 py-2 rounded-xl text-xs font-medium border ${colors[type] || colors.info} shadow-xl transition-all duration-300 opacity-0 translate-y-2`;
+                toast.textContent = message;
+                container.appendChild(toast);
+                requestAnimationFrame(() => {
+                    toast.classList.remove('opacity-0', 'translate-y-2');
+                });
+                setTimeout(() => {
+                    toast.classList.add('opacity-0', 'translate-y-2');
+                    setTimeout(() => toast.remove(), 300);
+                }, 3200);
+            }
+
+            // ---------------------------------------------------------
+            // C. INITIALIZE MAPLIBRE GL JS (3D WEBGL DEFAULT)
+            // ---------------------------------------------------------
+            function initMapLibre() {
+                try {
+                    map = new maplibregl.Map({
+                        container: 'map',
+                        style: MAP_STYLES[currentTheme],
+                        center: CHANDIGARH_CENTER,
+                        zoom: DEFAULT_ZOOM,
+                        pitch: DEFAULT_PITCH,
+                        bearing: DEFAULT_BEARING,
+                        antialias: true
+                    });
+
+                    map.on('load', () => {
+                        add3DBuildingsLayer();
+                        ensureRouteSourceAndLayer();
+                        addLandmarkMarkers();
+                        showToast('Chandigarh 3D Map ready! Zero API key needed.', 'success');
+                    });
+
+                    // Handle clicking on map to pick Origin/Destination
+                    map.on('click', (e) => {
+                        if (!pickMode) return;
+                        const coords = [e.lngLat.lng, e.lngLat.lat];
+                        const label = `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
+                        if (pickMode === 'from') {
+                            setOrigin(coords, label);
+                        } else {
+                            setDestination(coords, label);
+                        }
+                        pickMode = null;
+                        document.getElementById('pick-mode-hint').classList.add('hidden');
+                        if (originCoord && destCoord) calculateRoute();
+                    });
+
+                } catch (err) {
+                    console.error('MapLibre init error:', err);
+                    showToast('WebGL initialization failed. Please check browser graphics.', 'error');
+                }
+            }
+
+            // Extrude 3D Buildings across Chandigarh sectors when vector tiles exist
+            function add3DBuildingsLayer() {
+                if (!map || currentTheme === 'satellite') return;
+                const layers = map.getStyle().layers || [];
+                const labelLayerId = layers.find(l => l.type === 'symbol' && l.layout && l.layout['text-field'])?.id;
+
+                if (map.getSource('openmaptiles') && !map.getLayer('chd-3d-buildings')) {
+                    try {
+                        map.addLayer({
+                            id: 'chd-3d-buildings',
+                            source: 'openmaptiles',
+                            'source-layer': 'building',
+                            type: 'fill-extrusion',
+                            minzoom: 13,
+                            paint: {
+                                'fill-extrusion-color': currentTheme === 'dark'
+                                    ? ['interpolate', ['linear'], ['get', 'render_height'], 0, '#1e293b', 20, '#0ea5e9', 50, '#22d3ee']
+                                    : ['interpolate', ['linear'], ['get', 'render_height'], 0, '#cbd5e1', 20, '#94a3b8', 50, '#64748b'],
+                                'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, ['coalesce', ['get', 'render_height'], 10]],
+                                'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+                                'fill-extrusion-opacity': currentTheme === 'dark' ? 0.78 : 0.68
+                            }
+                        }, labelLayerId);
+                    } catch (e) {
+                        // Some styles already provide 3D buildings; fail silently
+                    }
+                }
+            }
+
+            // Prepare glowing route layer
+            function ensureRouteSourceAndLayer() {
+                if (!map) return;
+                if (!map.getSource('route-source')) {
+                    map.addSource('route-source', {
+                        type: 'geojson',
+                        data: { type: 'FeatureCollection', features: [] }
+                    });
+                }
+                if (!map.getLayer('route-glow')) {
+                    map.addLayer({
+                        id: 'route-glow',
+                        type: 'line',
+                        source: 'route-source',
+                        layout: { 'line-join': 'round', 'line-cap': 'round' },
+                        paint: {
+                            'line-color': '#22d3ee',
+                            'line-width': 12,
+                            'line-opacity': 0.35,
+                            'line-blur': 6
+                        }
+                    });
+                }
+                if (!map.getLayer('route-line')) {
+                    map.addLayer({
+                        id: 'route-line',
+                        type: 'line',
+                        source: 'route-source',
+                        layout: { 'line-join': 'round', 'line-cap': 'round' },
+                        paint: {
+                            'line-color': '#34d399',
+                            'line-width': 4.5,
+                            'line-dasharray': [0, 4, 3]
+                        }
+                    });
+                }
+            }
+
+            // Animate dashed glowing route line
+            function startRouteAnimation() {
+                if (routeAnimationId) cancelAnimationFrame(routeAnimationId);
+                const dashArraySequence = [
+                    [0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5],
+                    [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0], [0, 0.5, 3, 3.5],
+                    [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5],
+                    [0, 3, 3, 1], [0, 3.5, 3, 0.5]
+                ];
+                let step = 0;
+                function animateDash(ts) {
+                    if (!map || !map.getLayer('route-line')) return;
+                    const newStep = Math.floor((ts / 65) % dashArraySequence.length);
+                    if (newStep !== step) {
+                        map.setPaintProperty('route-line', 'line-dasharray', dashArraySequence[step]);
+                        step = newStep;
+                    }
+                    routeAnimationId = requestAnimationFrame(animateDash);
+                }
+                routeAnimationId = requestAnimationFrame(animateDash);
+            }
+
+            // Populate quick landmarks markers & sidebar buttons
+            function addLandmarkMarkers() {
+                const listEl = document.getElementById('landmarks-list');
+                listEl.innerHTML = '';
+
+                LANDMARKS.forEach(lm => {
+                    // Add sidebar jump button
+                    const btn = document.createElement('button');
+                    btn.className = 'glass-pill hover:border-cyan-400/50 p-2.5 rounded-xl flex items-center gap-3 text-left transition active:scale-95';
+                    btn.innerHTML = `
+                        <div class="w-8 h-8 rounded-lg bg-slate-800/90 flex items-center justify-center ${lm.color} shrink-0">
+                            <i class="fa-solid ${lm.icon}"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="text-xs font-semibold text-white truncate">${lm.name}</div>
+                            <div class="text-[10px] text-slate-400 truncate">${lm.desc}</div>
+                        </div>
+                    `;
+                    btn.addEventListener('click', () => {
+                        flyToPlace(lm.coords, lm.name);
+                        if (window.innerWidth < 768) document.getElementById('sidebar-panel').classList.add('collapsed');
+                    });
+                    listEl.appendChild(btn);
+                });
+            }
+
+            function flyToPlace(coords, title = '') {
+                if (currentEngine === 'google' && googleMap) {
+                    googleMap.panTo({ lat: coords[1], lng: coords[0] });
+                    googleMap.setZoom(16);
+                } else if (map) {
+                    map.flyTo({
+                        center: coords,
+                        zoom: 16,
+                        pitch: is3D ? 58 : 0,
+                        bearing: is3D ? -18 : 0,
+                        essential: true,
+                        duration: 1400
+                    });
+                }
+                if (title) showToast(`Flying to ${title}`, 'info');
+            }
+
+            // ---------------------------------------------------------
+            // D. OVERPASS API — LIVE OSM DATA LAYERS (FREE)
+            // ---------------------------------------------------------
+            const LAYER_CONFIG = {
+                hospitals: {
+                    query: (b) => `node["amenity"~"hospital|clinic|doctors"](${b});way["amenity"~"hospital|clinic"](${b});`,
+                    color: '#f43f5e',
+                    icon: 'fa-hospital',
+                    label: 'Hospital / Clinic'
+                },
+                shops: {
+                    query: (b) => `node["shop"](${b});way["shop"](${b});`,
+                    color: '#f59e0b',
+                    icon: 'fa-store',
+                    label: 'Shop / SCO'
+                },
+                residential: {
+                    query: (b) => `node["addr:housenumber"](${b});way["building"~"residential|house|apartments"](${b});`,
+                    color: '#22d3ee',
+                    icon: 'fa-house',
+                    label: 'House / Building'
+                },
+                parks: {
+                    query: (b) => `way["leisure"="park"](${b});node["leisure"="park"](${b});`,
+                    color: '#10b981',
+                    icon: 'fa-tree',
+                    label: 'Park / Green Belt'
+                }
+            };
+
+            async function loadOSMLayer(layerKey, forceRefresh = false) {
+                if (!map) return;
+                const bounds = map.getBounds();
+                // Overpass bbox format: south,west,north,east
+                const bbox = `${bounds.getSouth().toFixed(4)},${bounds.getWest().toFixed(4)},${bounds.getNorth().toFixed(4)},${bounds.getEast().toFixed(4)}`;
+                const cacheKey = `${layerKey}_${bbox}`;
+
+                const badge = document.getElementById('osm-loading-badge');
+                badge.classList.remove('hidden');
+
+                try {
+                    let elements = [];
+                    if (!forceRefresh && osmCache.has(cacheKey)) {
+                        elements = osmCache.get(cacheKey);
+                    } else {
+                        const cfg = LAYER_CONFIG[layerKey];
+                        const overpassQuery = `[out:json][timeout:15];(${cfg.query(bbox)});out center 120;`;
+                        const res = await fetch('https://overpass-api.de/api/interpreter', {
+                            method: 'POST',
+                            body: 'data=' + encodeURIComponent(overpassQuery)
+                        });
+                        if (!res.ok) throw new Error('Overpass API busy');
+                        const data = await res.json();
+                        elements = data.elements || [];
+                        osmCache.set(cacheKey, elements);
+                    }
+
+                    clearLayerMarkers(layerKey);
+                    const cfg = LAYER_CONFIG[layerKey];
+
+                    elements.forEach(el => {
+                        const lat = el.lat || (el.center && el.center.lat);
+                        const lng = el.lon || (el.center && el.center.lon);
+                        if (!lat || !lng) return;
+
+                        const tags = el.tags || {};
+                        const name = tags.name || (tags['addr:housenumber'] ? `House #${tags['addr:housenumber']}` : cfg.label);
+                        const sector = tags['addr:suburb'] || tags['addr:street'] || 'Chandigarh';
+
+                        const markerEl = document.createElement('div');
+                        markerEl.className = 'w-6 h-6 rounded-full flex items-center justify-center text-white text-[10px] shadow-lg border border-white/80 cursor-pointer hover:scale-125 transition-transform';
+                        markerEl.style.backgroundColor = cfg.color;
+                        markerEl.innerHTML = `<i class="fa-solid ${cfg.icon}"></i>`;
+
+                        const popupHTML = `
+                            <div class="min-w-[180px] space-y-1.5">
+                                <div class="text-xs font-bold text-white">${escapeHtml(name)}</div>
+                                <div class="text-[10px] text-slate-300"><i class="fa-solid fa-location-dot mr-1 text-cyan-400"></i>${escapeHtml(sector)}</div>
+                                ${tags.phone ? `<div class="text-[10px] text-slate-300"><i class="fa-solid fa-phone mr-1 text-emerald-400"></i>${escapeHtml(tags.phone)}</div>` : ''}
+                                <button onclick="window.routeToPlace(${lng}, ${lat}, '${escapeHtml(name).replace(/'/g, "\\'")}')"
+                                    class="w-full mt-1.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-[10px] transition">
+                                    <i class="fa-solid fa-diamond-turn-right mr-1"></i> Route Here
+                                </button>
+                            </div>
+                        `;
+
+                        const marker = new maplibregl.Marker({ element: markerEl })
+                            .setLngLat([lng, lat])
+                            .setPopup(new maplibregl.Popup({ offset: 14 }).setHTML(popupHTML))
+                            .addTo(map);
+
+                        poiMarkers[layerKey].push(marker);
+                    });
+
+                    // Update UI count
+                    const btn = document.querySelector(`.layer-toggle[data-layer="${layerKey}"]`);
+                    if (btn) btn.querySelector('.layer-count').textContent = `${elements.length} loaded`;
+                    showToast(`Loaded ${elements.length} ${cfg.label}s`, 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('Overpass API busy. Try zooming in or retrying.', 'error');
+                } finally {
+                    badge.classList.add('hidden');
+                }
+            }
+
+            function clearLayerMarkers(layerKey) {
+                (poiMarkers[layerKey] || []).forEach(m => m.remove());
+                poiMarkers[layerKey] = [];
+            }
+
+            // Expose route helper for inline popup buttons
+            window.routeToPlace = function (lng, lat, name) {
+                switchTab('directions');
+                document.getElementById('sidebar-panel').classList.remove('collapsed');
+                setDestination([lng, lat], name);
+                if (!originCoord) {
+                    originCoord = CHANDIGARH_CENTER;
+                    document.getElementById('route-from-input').value = 'Chandigarh Center (Sec-17)';
+                    updateEndpointMarker('from', originCoord);
+                }
+                calculateRoute();
+            };
+
+            function escapeHtml(str) {
+                return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+            }
+
+            // ---------------------------------------------------------
+            // E. SEARCH (NOMINATIM SCOPED TO CHANDIGARH)
+            // ---------------------------------------------------------
+            const searchInput = document.getElementById('global-search');
+            const searchResults = document.getElementById('search-results');
+            const clearSearchBtn = document.getElementById('clear-search-btn');
+            let searchTimeout = null;
+
+            searchInput.addEventListener('input', () => {
+                const q = searchInput.value.trim();
+                clearSearchBtn.classList.toggle('hidden', !q);
+                clearTimeout(searchTimeout);
+                if (q.length < 3) {
+                    searchResults.classList.add('hidden');
+                    return;
+                }
+                searchTimeout = setTimeout(() => runSearch(q), 350);
+            });
+
+            clearSearchBtn.addEventListener('click', () => {
+                searchInput.value = '';
+                clearSearchBtn.classList.add('hidden');
+                searchResults.classList.add('hidden');
+            });
+
+            async function runSearch(query) {
+                try {
+                    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=6&viewbox=76.68,30.80,76.86,30.65&bounded=1&q=${encodeURIComponent(query + ' Chandigarh')}`;
+                    const res = await fetch(url);
+                    const items = await res.json();
+
+                    if (!items.length) {
+                        searchResults.innerHTML = `<div class="p-3 text-xs text-slate-400">No places found in Chandigarh.</div>`;
+                    } else {
+                        searchResults.innerHTML = items.map(item => `
+                            <button class="search-item w-full text-left px-3.5 py-2.5 hover:bg-slate-800/80 border-b border-slate-700/50 last:border-0 transition flex items-start gap-2.5"
+                                data-lng="${item.lon}" data-lat="${item.lat}" data-name="${escapeHtml(item.display_name.split(',')[0])}">
+                                <i class="fa-solid fa-location-dot text-cyan-400 mt-0.5 text-xs"></i>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-semibold text-white truncate">${escapeHtml(item.display_name.split(',')[0])}</div>
+                                    <div class="text-[10px] text-slate-400 truncate">${escapeHtml(item.display_name)}</div>
+                                </div>
+                            </button>
+                        `).join('');
+
+                        searchResults.querySelectorAll('.search-item').forEach(btn => {
+                            btn.addEventListener('click', () => {
+                                const lng = parseFloat(btn.dataset.lng);
+                                const lat = parseFloat(btn.dataset.lat);
+                                const name = btn.dataset.name;
+                                flyToPlace([lng, lat], name);
+                                setDestination([lng, lat], name);
+                                searchResults.classList.add('hidden');
+                                searchInput.value = name;
+                            });
+                        });
+                    }
+                    searchResults.classList.remove('hidden');
+                } catch (err) {
+                    console.error(err);
+                }
+            }
+
+            // ---------------------------------------------------------
+            // F. ROUTING & DIRECTIONS (OSRM FREE + GOOGLE LIVE)
+            // ---------------------------------------------------------
+            function setOrigin(coords, label) {
+                originCoord = coords;
+                document.getElementById('route-from-input').value = label;
+                updateEndpointMarker('from', coords);
+            }
+
+            function setDestination(coords, label) {
+                destCoord = coords;
+                document.getElementById('route-to-input').value = label;
+                updateEndpointMarker('to', coords);
+            }
+
+            function updateEndpointMarker(type, coords) {
+                if (currentEngine !== 'maplibre' || !map) return;
+                const color = type === 'from' ? '#34d399' : '#22d3ee';
+                const marker = new maplibregl.Marker({ color }).setLngLat(coords).addTo(map);
+                if (type === 'from') {
+                    if (originMarker) originMarker.remove();
+                    originMarker = marker;
+                } else {
+                    if (destMarker) destMarker.remove();
+                    destMarker = marker;
+                }
+            }
+
+            async function calculateRoute() {
+                if (!originCoord || !destCoord) {
+                    showToast('Set both Origin and Destination (use map picker).', 'error');
+                    return;
+                }
+
+                // If Google Maps Live Mode is active, use Google Directions
+                if (currentEngine === 'google' && googleDirectionsService) {
+                    document.getElementById('route-provider-badge').textContent = 'Google Live Traffic';
+                    const travelModeMap = {
+                        driving: google.maps.TravelMode.DRIVING,
+                        cycling: google.maps.TravelMode.BICYCLING,
+                        walking: google.maps.TravelMode.WALKING
+                    };
+                    googleDirectionsService.route({
+                        origin: { lat: originCoord[1], lng: originCoord[0] },
+                        destination: { lat: destCoord[1], lng: destCoord[0] },
+                        travelMode: travelModeMap[routeProfile]
+                    }, (result, status) => {
+                        if (status === 'OK') {
+                            googleDirectionsRenderer.setDirections(result);
+                            const leg = result.routes[0].legs[0];
+                            document.getElementById('route-duration').textContent = leg.duration.text;
+                            document.getElementById('route-distance').textContent = leg.distance.text;
+                            document.getElementById('route-steps-list').innerHTML = leg.steps.map((s, idx) =>
+                                `<li class="bg-slate-900/60 p-2 rounded-lg border border-slate-800"><span class="text-cyan-400 font-bold mr-1">${idx + 1}.</span>${s.instructions}</li>`
+                            ).join('');
+                            document.getElementById('route-summary').classList.remove('hidden');
+                        } else {
+                            showToast('Google Directions failed: ' + status, 'error');
+                        }
+                    });
+                    return;
+                }
+
+                // Free OSRM Routing
+                document.getElementById('route-provider-badge').textContent = 'OSRM Free';
+                try {
+                    const url = `https://router.project-osrm.org/route/v1/${routeProfile}/${originCoord[0]},${originCoord[1]};${destCoord[0]},${destCoord[1]}?overview=full&geometries=geojson&steps=true`;
+                    const res = await fetch(url);
+                    const data = await res.json();
+                    if (!data.routes || !data.routes.length) {
+                        showToast('No route found between those points.', 'error');
+                        return;
+                    }
+
+                    const route = data.routes[0];
+                    ensureRouteSourceAndLayer();
+                    map.getSource('route-source').setData({
+                        type: 'Feature',
+                        geometry: route.geometry
+                    });
+                    startRouteAnimation();
+
+                    // Fit map to route bounds
+                    const coords = route.geometry.coordinates;
+                    const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
+                    map.fitBounds(bounds, { padding: { top: 90, bottom: 90, left: 380, right: 80 }, duration: 1000 });
+
+                    // Update Summary
+                    const mins = Math.max(1, Math.round(route.duration / 60));
+                    const km = (route.distance / 1000).toFixed(2);
+                    document.getElementById('route-duration').textContent = `${mins} min`;
+                    document.getElementById('route-distance').textContent = `${km} km`;
+
+                    const steps = route.legs[0].steps || [];
+                    document.getElementById('route-steps-list').innerHTML = steps.map((s, idx) => {
+                        const dist = s.distance >= 1000 ? `${(s.distance / 1000).toFixed(1)} km` : `${Math.round(s.distance)} m`;
+                        const name = s.name || s.maneuver.type.replace(/-/g, ' ');
+                        return `<li class="bg-slate-900/60 p-2 rounded-lg border border-slate-800 flex items-center justify-between gap-2">
+                            <span><span class="text-cyan-400 font-bold mr-1.5">${idx + 1}.</span>${escapeHtml(s.maneuver.modifier || '')} onto <b>${escapeHtml(name)}</b></span>
+                            <span class="text-[10px] text-emerald-400 shrink-0">${dist}</span>
+                        </li>`;
+                    }).join('');
+
+                    document.getElementById('route-summary').classList.remove('hidden');
+                    showToast(`Route ready: ${km} km (${mins} min)`, 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('Failed to fetch OSRM route.', 'error');
+                }
+            }
+
+            // ---------------------------------------------------------
+            // G. OPTIONAL HYBRID GOOGLE MAPS LIVE MODE
+            // ---------------------------------------------------------
+            function loadGoogleMapsScript(apiKey) {
+                return new Promise((resolve, reject) => {
+                    if (window.google && window.google.maps) {
+                        resolve();
+                        return;
+                    }
+                    const script = document.createElement('script');
+                    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places`;
+                    script.async = true;
+                    script.defer = true;
+                    script.onload = resolve;
+                    script.onerror = () => reject(new Error('Failed to load Google Maps API. Check key & referrer rules.'));
+                    document.head.appendChild(script);
+                });
+            }
+
+            async function switchToGoogleLive(apiKey) {
+                try {
+                    await loadGoogleMapsScript(apiKey);
+                    localStorage.setItem('chd_google_maps_key', apiKey);
+
+                    document.getElementById('google-map').style.display = 'block';
+                    document.getElementById('map').style.display = 'none';
+
+                    if (!googleMap) {
+                        googleMap = new google.maps.Map(document.getElementById('google-map'), {
+                            center: { lat: CHANDIGARH_CENTER[1], lng: CHANDIGARH_CENTER[0] },
+                            zoom: 13,
+                            mapTypeControl: true,
+                            streetViewControl: true
+                        });
+                        googleTrafficLayer = new google.maps.TrafficLayer();
+                        googleTrafficLayer.setMap(googleMap);
+                        googleDirectionsService = new google.maps.DirectionsService();
+                        googleDirectionsRenderer = new google.maps.DirectionsRenderer({ map: googleMap });
+
+                        googleMap.addListener('click', (e) => {
+                            if (!pickMode) return;
+                            const coords = [e.latLng.lng(), e.latLng.lat()];
+                            const label = `${e.latLng.lat().toFixed(5)}, ${e.latLng.lng().toFixed(5)}`;
+                            if (pickMode === 'from') setOrigin(coords, label);
+                            else setDestination(coords, label);
+                            pickMode = null;
+                            document.getElementById('pick-mode-hint').classList.add('hidden');
+                            if (originCoord && destCoord) calculateRoute();
+                        });
+                    }
+
+                    currentEngine = 'google';
+                    document.getElementById('engine-badge').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span> Google Live Mode`;
+                    document.getElementById('google-toggle-label').textContent = 'Google Live Active';
+                    document.getElementById('google-modal').classList.add('hidden');
+                    showToast('Switched to Google Maps Live with Traffic!', 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast(err.message, 'error');
+                }
+            }
+
+            function switchToFreeMode() {
+                currentEngine = 'maplibre';
+                document.getElementById('google-map').style.display = 'none';
+                document.getElementById('map').style.display = 'block';
+                document.getElementById('engine-badge').innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> Free WebGL Mode`;
+                document.getElementById('google-toggle-label').textContent = 'Switch to Google Live';
+                document.getElementById('google-modal').classList.add('hidden');
+                showToast('Switched to Free WebGL 3D Mode', 'info');
+            }
+
+            // ---------------------------------------------------------
+            // H. UI EVENT LISTENERS & WIRING
+            // ---------------------------------------------------------
+            function switchTab(tabName) {
+                document.querySelectorAll('.tab-btn').forEach(btn => {
+                    const active = btn.dataset.tab === tabName;
+                    btn.classList.toggle('bg-slate-800/80', active);
+                    btn.classList.toggle('text-cyan-400', active);
+                    btn.classList.toggle('border-b-2', active);
+                    btn.classList.toggle('border-cyan-400', active);
+                    btn.classList.toggle('text-slate-400', !active);
+                });
+                ['explore', 'directions', 'landmarks'].forEach(t => {
+                    document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
+                });
+            }
+
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+            });
+
+            // Sidebar & mobile bottom sheet toggle
+            document.getElementById('toggle-sidebar-btn').addEventListener('click', () => {
+                document.getElementById('sidebar-panel').classList.toggle('collapsed');
+            });
+            document.getElementById('mobile-sheet-handle').addEventListener('click', () => {
+                document.getElementById('sidebar-panel').classList.toggle('collapsed');
+            });
+
+            // Layer toggles
+            document.querySelectorAll('.layer-toggle').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const layer = btn.dataset.layer;
+                    const dot = btn.querySelector('.layer-dot');
+                    if (activeLayers.has(layer)) {
+                        activeLayers.delete(layer);
+                        clearLayerMarkers(layer);
+                        dot.classList.remove('bg-cyan-400', 'animate-pulse');
+                        dot.classList.add('bg-slate-600');
+                        btn.querySelector('.layer-count').textContent = 'Hidden';
+                    } else {
+                        activeLayers.add(layer);
+                        dot.classList.remove('bg-slate-600');
+                        dot.classList.add('bg-cyan-400', 'animate-pulse');
+                        loadOSMLayer(layer);
+                    }
+                });
+            });
+
+            document.getElementById('refresh-layers-btn').addEventListener('click', () => {
+                if (!activeLayers.size) {
+                    showToast('Toggle a layer above first!', 'info');
+                    return;
+                }
+                activeLayers.forEach(l => loadOSMLayer(l, true));
+            });
+
+            // Theme switcher
+            document.querySelectorAll('.theme-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const theme = btn.dataset.theme;
+                    if (theme === currentTheme || !map) return;
+                    currentTheme = theme;
+                    document.querySelectorAll('.theme-btn').forEach(b => {
+                        const active = b.dataset.theme === theme;
+                        b.className = active
+                            ? 'theme-btn py-2 px-1 rounded-xl text-[11px] font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-400/50 transition'
+                            : 'theme-btn py-2 px-1 rounded-xl text-[11px] font-semibold bg-slate-800/70 text-slate-300 border border-slate-700 hover:border-cyan-400/40 transition';
+                    });
+                    map.setStyle(MAP_STYLES[theme]);
+                    map.once('styledata', () => {
+                        add3DBuildingsLayer();
+                        ensureRouteSourceAndLayer();
+                    });
+                    showToast(`Switched theme to ${theme.toUpperCase()}`, 'info');
+                });
+            });
+
+            // Routing mode buttons
+            document.querySelectorAll('.route-mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    routeProfile = btn.dataset.profile;
+                    document.querySelectorAll('.route-mode-btn').forEach(b => {
+                        const active = b.dataset.profile === routeProfile;
+                        b.className = active
+                            ? 'route-mode-btn py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 text-slate-950 transition flex items-center justify-center gap-1.5'
+                            : 'route-mode-btn py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition flex items-center justify-center gap-1.5';
+                    });
+                    if (originCoord && destCoord) calculateRoute();
+                });
+            });
+
+            document.getElementById('pick-from-btn').addEventListener('click', () => {
+                pickMode = 'from';
+                document.getElementById('pick-mode-hint').classList.remove('hidden');
+                showToast('Tap the map to set Origin', 'info');
+            });
+
+            document.getElementById('pick-to-btn').addEventListener('click', () => {
+                pickMode = 'to';
+                document.getElementById('pick-mode-hint').classList.remove('hidden');
+                showToast('Tap the map to set Destination', 'info');
+            });
+
+            document.getElementById('calculate-route-btn').addEventListener('click', calculateRoute);
+
+            document.getElementById('swap-route-btn').addEventListener('click', () => {
+                const tempC = originCoord;
+                originCoord = destCoord;
+                destCoord = tempC;
+                const fromIn = document.getElementById('route-from-input');
+                const toIn = document.getElementById('route-to-input');
+                const tempV = fromIn.value;
+                fromIn.value = toIn.value;
+                toIn.value = tempV;
+                if (originCoord && destCoord) calculateRoute();
+            });
+
+            document.getElementById('clear-route-btn').addEventListener('click', () => {
+                originCoord = null;
+                destCoord = null;
+                document.getElementById('route-from-input').value = '';
+                document.getElementById('route-to-input').value = '';
+                document.getElementById('route-summary').classList.add('hidden');
+                if (originMarker) originMarker.remove();
+                if (destMarker) destMarker.remove();
+                if (map && map.getSource('route-source')) {
+                    map.getSource('route-source').setData({ type: 'FeatureCollection', features: [] });
+                }
+                if (googleDirectionsRenderer) googleDirectionsRenderer.setDirections({ routes: [] });
+            });
+
+            // 3D Camera Controls
+            document.getElementById('toggle-3d-btn').addEventListener('click', () => {
+                is3D = !is3D;
+                document.getElementById('toggle-3d-btn').textContent = is3D ? '3D' : '2D';
+                if (map) {
+                    map.easeTo({ pitch: is3D ? DEFAULT_PITCH : 0, bearing: is3D ? DEFAULT_BEARING : 0, duration: 700 });
+                }
+            });
+
+            document.getElementById('reset-north-btn').addEventListener('click', () => {
+                if (map) map.easeTo({ bearing: 0, duration: 500 });
+            });
+
+            document.getElementById('zoom-in-btn').addEventListener('click', () => {
+                if (currentEngine === 'google' && googleMap) googleMap.setZoom(googleMap.getZoom() + 1);
+                else if (map) map.zoomIn();
+            });
+
+            document.getElementById('zoom-out-btn').addEventListener('click', () => {
+                if (currentEngine === 'google' && googleMap) googleMap.setZoom(googleMap.getZoom() - 1);
+                else if (map) map.zoomOut();
+            });
+
+            document.getElementById('locate-me-btn').addEventListener('click', () => {
+                if (!navigator.geolocation) {
+                    showToast('Geolocation not supported in this browser.', 'error');
+                    return;
+                }
+                showToast('Finding your GPS location...', 'info');
+                navigator.geolocation.getCurrentPosition(pos => {
+                    const coords = [pos.coords.longitude, pos.coords.latitude];
+                    flyToPlace(coords, 'Your Location');
+                    if (map) {
+                        const dotEl = document.createElement('div');
+                        dotEl.className = 'pulse-dot';
+                        if (userLocationMarker) userLocationMarker.remove();
+                        userLocationMarker = new maplibregl.Marker({ element: dotEl }).setLngLat(coords).addTo(map);
+                    }
+                    setOrigin(coords, 'My Location');
+                }, () => {
+                    showToast('Location permission denied or unavailable.', 'error');
+                });
+            });
+
+            // Hybrid Google Maps Modal Events
+            document.getElementById('open-google-modal-btn').addEventListener('click', () => {
+                const saved = localStorage.getItem('chd_google_maps_key') || '';
+                document.getElementById('google-api-key-input').value = saved;
+                document.getElementById('google-modal').classList.remove('hidden');
+            });
+
+            document.getElementById('close-google-modal-btn').addEventListener('click', () => {
+                document.getElementById('google-modal').classList.add('hidden');
+            });
+
+            document.getElementById('activate-google-btn').addEventListener('click', () => {
+                const key = document.getElementById('google-api-key-input').value.trim();
+                if (!key) {
+                    showToast('Please paste a valid Google Maps API key.', 'error');
+                    return;
+                }
+                switchToGoogleLive(key);
+            });
+
+            document.getElementById('switch-free-btn').addEventListener('click', switchToFreeMode);
+
+            // Start on window load
+            window.addEventListener('load', initMapLibre);
+        })();
+    </script>
+</body>
+</html>
